@@ -377,6 +377,10 @@ body.share .sharetag{display:block}
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05"/><path d="M12 22.08V12"/></svg>
     </button>
+    <button class="btn" id="bDxf" title="Exporter en DXF 3D (volumes, mm) pour CAO / SketchUp" aria-label="Exporter en DXF 3D">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+    </button>
     <button class="btn" id="bSave" title="Enregistrer le plan dans un fichier .rsl" aria-label="Enregistrer le plan dans un fichier .rsl">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
@@ -2240,6 +2244,81 @@ function exportSketchUpScript(){
   a.click(); URL.revokeObjectURL(a.href);
   toast('Script SketchUp exporté : '+a.download);
 }
+/* ---------- Export DXF 3D (volumes) : lu depuis le plan, pour CAO / SketchUp ----------
+   Chaque membrure est un volume (faces 3DFACE), sur des calques séparés, en mm.
+   Réutilise la géométrie de l'appli (parts, ladderHeights, levelsY) et la même mise au
+   monde que l'export SketchUp : X/Y = plan (avec rotation), Z = hauteur. */
+function buildDXF(){
+  // sections des profils en mm (ajustables ; à caler sur les profils réels RSL)
+  const POST_Y = 70, BEAM_Y = 50, BEAM_Z = 100, BRACE = 40;
+  const faces = [];                                   // { layer, p:[[x,y,z] ×4] }
+  const quad = (layer,a,b,c,d) => faces.push({layer, p:[a,b,c,d]});
+  // prisme à 8 sommets : base c[0..3] + dessus c[4..7] (c[4+i] au-dessus de c[i])
+  const emit8 = (layer, c) => {
+    quad(layer, c[0],c[1],c[2],c[3]);
+    quad(layer, c[4],c[5],c[6],c[7]);
+    for(let i=0;i<4;i++){ const j=(i+1)%4; quad(layer, c[i],c[j],c[4+j],c[4+i]); }
+  };
+  // boîte verticale : emprise locale [x0,x1]×[y0,y1] (tournée au monde par toW) entre z0 et z1
+  const boxLocal = (layer, toW, x0,x1,y0,y1,z0,z1) => {
+    const f = [toW(x0,y0),toW(x1,y0),toW(x1,y1),toW(x0,y1)];
+    emit8(layer, [ ...f.map(w=>[w[0],w[1],z0]), ...f.map(w=>[w[0],w[1],z1]) ]);
+  };
+  // tube plein le long du segment local P->Q (coins calculés en local puis tournés au monde)
+  const tube = (layer, toW, P, Q, w, t) => {
+    const d=[Q[0]-P[0],Q[1]-P[1],Q[2]-P[2]], dl=Math.hypot(d[0],d[1],d[2])||1, dn=d.map(v=>v/dl);
+    const s=[1,0,0];                                  // côté le long de l'axe local X (épaisseur du cadre)
+    let up=[dn[1]*s[2]-dn[2]*s[1], dn[2]*s[0]-dn[0]*s[2], dn[0]*s[1]-dn[1]*s[0]];
+    const ul=Math.hypot(up[0],up[1],up[2])||1; up=up.map(v=>v/ul);
+    const cap = B => [[-1,-1],[1,-1],[1,1],[-1,1]].map(([ss,uu])=>{
+      const lx=B[0]+ss*w/2*s[0]+uu*t/2*up[0], ly=B[1]+ss*w/2*s[1]+uu*t/2*up[1], lz=B[2]+ss*w/2*s[2]+uu*t/2*up[2];
+      const wxy=toW(lx,ly); return [wxy[0],wxy[1],lz];
+    });
+    emit8(layer, [...cap(P), ...cap(Q)]);
+  };
+
+  state.bays.forEach(b=>{
+    const rad=(b.rotation||0)*Math.PI/180, cs=Math.cos(rad), sn=Math.sin(rad);
+    const toW=(lx,ly)=>[ b.x+lx*cs-ly*sn, b.y+lx*sn+ly*cs ];   // identique à l'export SketchUp
+    const P=parts(b), H=ladderHeights(b), u=b.upright, dp=b.depth, bx=P.beams[0].x;
+    // échelles : 2 montants + traverses haut/bas + diagonales ; hauteur propre à chaque échelle
+    P.ladders.forEach((lad,i)=>{
+      const h=H[i]; if(!(h>0)) return;
+      const x0=lad.x, x1=lad.x+u, xc=lad.x+u/2;
+      boxLocal('MONTANTS', toW, x0,x1, 0,POST_Y, 0,h);
+      boxLocal('MONTANTS', toW, x0,x1, dp-POST_Y,dp, 0,h);
+      boxLocal('ECHELLES', toW, xc-BRACE/2,xc+BRACE/2, POST_Y,dp-POST_Y, 0,BRACE);
+      boxLocal('ECHELLES', toW, xc-BRACE/2,xc+BRACE/2, POST_Y,dp-POST_Y, h-BRACE,h);
+      const yf=POST_Y/2, yb=dp-POST_Y/2, n=5;
+      for(let k=0;k<n;k++){
+        const pa=[xc, (k%2===0?yf:yb), h*k/n], pb=[xc, (k%2===0?yb:yf), h*(k+1)/n];
+        tube('ECHELLES', toW, pa, pb, BRACE, BRACE);
+      }
+    });
+    // lisses avant/arrière à chaque niveau (haut de lisse au niveau)
+    levelsY(b).forEach(ly=>{
+      boxLocal('LISSES', toW, bx,bx+b.beam, 0,BEAM_Y, ly-BEAM_Z,ly);
+      boxLocal('LISSES', toW, bx,bx+b.beam, dp-BEAM_Y,dp, ly-BEAM_Z,ly);
+    });
+  });
+
+  const col={MONTANTS:5, ECHELLES:4, LISSES:30}, r2=n=>Math.round(n*100)/100, g=(c,v)=>c+'\n'+v+'\n';
+  let s = g(0,'SECTION')+g(2,'HEADER')+g(9,'$ACADVER')+g(1,'AC1009')+g(9,'$INSUNITS')+g(70,4)+g(0,'ENDSEC');
+  s += g(0,'SECTION')+g(2,'TABLES')+g(0,'TABLE')+g(2,'LAYER')+g(70,3);
+  for(const n in col) s += g(0,'LAYER')+g(2,n)+g(70,0)+g(62,col[n])+g(6,'CONTINUOUS');
+  s += g(0,'ENDTAB')+g(0,'ENDSEC')+g(0,'SECTION')+g(2,'ENTITIES');
+  faces.forEach(f=>{ s += g(0,'3DFACE')+g(8,f.layer);
+    f.p.forEach((pt,i)=>{ s += g(10+i,r2(pt[0]))+g(20+i,r2(pt[1]))+g(30+i,r2(pt[2])); }); });
+  return s + g(0,'ENDSEC')+g(0,'EOF');
+}
+function doExportDXF(){
+  if(!state.bays.length) return toast('Aucune travée : rien à exporter');
+  const blob = new Blob([buildDXF()], {type:'application/dxf'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'planrack-' + String(state.name||'plan').replace(/[^\w-]+/g,'_').slice(0,40) + '.dxf';
+  a.click(); URL.revokeObjectURL(a.href);
+  toast('Export DXF : '+a.download);
+}
 function toJSON(){
   return { version:3, unit:'mm', name:state.name, sabots:state.sabots, deck:state.deck, deckWood:state.deckWood, galva:state.galva, gridVisible:state.gridVisible, labelsVisible:state.labelsVisible, warehouse:{...state.warehouse},
     cotes: state.cotes.map(c=>({...c})),
@@ -3797,7 +3876,7 @@ function rkpBrandSubmit(){
 }
 
 /* ---------- verrouillage des fonctions sous licence ---------- */
-const RKP_LOCKED = ['bBom', 'bBom2', 'bSave', 'bLoad', 'bPrint', 'bShare', 'quitSave'];
+const RKP_LOCKED = ['bBom', 'bBom2', 'bSave', 'bLoad', 'bPrint', 'bShare', 'bDxf', 'quitSave'];
 function rkpLockUI(){
   RKP_LOCKED.forEach(id=>{
     const el = document.getElementById(id);
@@ -3960,6 +4039,8 @@ const rkpPrintClick = async ()=>{ if(await rkpAllowExport()) _rkpPrint(); };
 document.getElementById('bBom').onclick   = rkpBomClick;
 document.getElementById('bBom2').onclick  = rkpBomClick;
 document.getElementById('bPrint').onclick = rkpPrintClick;
+const rkpDxfClick = async ()=>{ if(await rkpAllowExport()) doExportDXF(); };
+document.getElementById('bDxf').onclick = rkpDxfClick;
 
 /* ---------- démarrage ---------- */
 (async function rkpBoot(){

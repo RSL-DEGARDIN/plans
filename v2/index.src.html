@@ -3475,14 +3475,18 @@ const View3D = (function(){
       const x0=items[0].x0, x1=Math.max(...items.map(i=>i.x0+bayW(i.b))), D=f.depth;
       // allée en façade (zFront) uniquement si une file est accolée en aval ; sinon l'allée est à l'arrière
       const front=frontByRun[run];
-      const zf=front?0:D*k, s=front?-1:1, h0=items[0].b.height, H=Math.max(...items.map(i=>i.b.height))*k;
+      // hauteur affichée d'une travée = l'échelle la plus haute qui l'encadre (bayLadderBounds),
+      // et non b.height : la cote « H » suit ainsi dès qu'on monte UNE échelle (vue de face ou
+      // sélecteur), sans qu'on ait besoin de promouvoir b.height — donc sans contagion sur la voisine.
+      const effH = b => Math.max(...bayLadderBounds(b));
+      const zf=front?0:D*k, s=front?-1:1, h0=effH(items[0].b), H=Math.max(...items.map(i=>effH(i.b)))*k;
       const cg=new THREE.Group(); cg.position.set(f.x*k,0,f.y*k); cg.rotation.y=-r; g.add(cg);
       // cote de travée au sol : masquée normalement si un rack placé devant la cache (inutile de la voir au travers)
       items.forEach((it,i)=>{ const bx=(it.x0+parts(it.b).beams[0].x)*k;
         cote(cg,v3(bx,0.02,zf),v3(bx+it.b.beam*k,0.02,zf),`T${i+1} · L ${it.b.beam}`,v3(0,0,0.45*s),false,true,v3(0,0,0.85*s)); });
       cote(cg,v3(x0*k-0.02,0,zf),v3(x0*k-0.02,h0*k,zf),`H ${h0}`,v3(-0.55,0,0.35*s),true);
       // hauteur différente dans la file : repère au-dessus de la travée (comme H intermédiaire du configurateur)
-      items.forEach(it=>{ if(it.b.height!==h0) label(cg,`H ${it.b.height}`,(it.x0+bayW(it.b)/2)*k,it.b.height*k+0.15,zf,0.22); });
+      items.forEach(it=>{ const hi=effH(it.b); if(hi!==h0) label(cg,`H ${hi}`,(it.x0+bayW(it.b)/2)*k,hi*k+0.15,zf,0.22); });
       cote(cg,v3(x1*k+0.05,0.02,0),v3(x1*k+0.05,0.02,D*k),`P ${D}`,v3(0.45,0,0),true);
       cote(cg,v3(x0*k,H+0.05,zf),v3(x1*k,H+0.05,zf),`Hors-tout ${Math.round(x1-x0)}`,v3(0,0.35,0),true);
       levelsY(f).forEach(yt=>label(cg,`${yt}`,x0*k-0.3,yt*k,D*k/2,0.2));

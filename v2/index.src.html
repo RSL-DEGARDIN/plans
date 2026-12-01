@@ -1520,9 +1520,13 @@ function setLadderH(b, idx, val){   // val = null -> Auto
   b.ladderH[idx] = val;
   if(b.ladderH.every(v=>v==null)) b.ladderH = undefined;
   // si toutes les échelles de la travée sont à la même hauteur, c'est la hauteur du meuble :
-  // b.height suit alors (cote « H », niveaux par défaut, titre 3D, légende et nomenclature concordent)
+  // b.height suit alors (cote « H », niveaux par défaut, titre 3D, légende et nomenclature concordent).
+  // MAIS seulement pour un meuble ISOLÉ (une seule travée dans la file) : dans une file chaînée,
+  // b.height d'une travée alimente l'échelle partagée de sa voisine (ladderDefaultHeights =
+  // max(b.height, voisine)). Promouvoir ici en réglant UNE seule échelle ferait donc « monter »
+  // aussi l'échelle d'à côté. La hauteur d'ensemble d'une file chaînée se règle via « Toutes ».
   const hs = ladderHeights(b);
-  if(hs.length && hs.every(h => h === hs[0])){ b.height = hs[0]; b.ladderH = undefined; }
+  if(runBaysOf(b.run).length === 1 && hs.length && hs.every(h => h === hs[0])){ b.height = hs[0]; b.ladderH = undefined; }
 }
 function parseNiveaux(s){ return String(s).split(/[;,\s]+/).map(Number).filter(n=>n>0).sort((a,b)=>a-b); }
 // +/- sur le nombre de niveaux : prolonge/retire le dernier niveau en gardant le pas en cours
@@ -1886,8 +1890,11 @@ function renderProps(){
   document.getElementById('mDep').addEventListener('change', e=>{ setLadderH(depart, 0, +e.target.value); refreshAll(); });
   document.getElementById('mAllH')?.addEventListener('change', e=>{
     const v = +e.target.value;
-    bays.forEach(bb=>{ for(let j=0;j<laddersOf(bb);j++) setLadderH(bb, j, v); });
-    if(partner) runBaysOf(partner).forEach(bb=>{ for(let j=0;j<laddersOf(bb);j++) setLadderH(bb, j, v); });
+    // « Toutes » = hauteur d'ensemble du meuble : chaque travée passe à v (échelles, niveaux par
+    // défaut et libellé « H » en 3D), de façon uniforme — donc sans décalage entre voisines.
+    // On fixe directement b.height (setLadderH ne promeut plus la hauteur sur une file chaînée).
+    const setRun = r => runBaysOf(r).forEach(bb=>{ bb.height = v; bb.ladderH = undefined; });
+    setRun(run); if(partner) setRun(partner);
     refreshAll();
   });
   document.getElementById('mX0').addEventListener('change', e=>{

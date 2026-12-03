@@ -712,7 +712,7 @@ const LEVELS = [1,2,3,4,5,6];
 // palettes : largeur de face 800 (Europe) ou 1000 (industrielle), profondeur 1200
 const PALLETS = [800, 1000], PAL_D = 1200, JEU_PAL = 75;   // jeu latéral du configurateur
 const palsOf = b => Math.max(0, Math.floor((b.beam - JEU_PAL)/((b.pallet||800) + JEU_PAL)));
-const RACK_HEIGHTS = Array.from({length:9}, (_,i)=>2000 + i*500);    // 2000 → 6000 mm
+const RACK_HEIGHTS = Array.from({length:13}, (_,i)=>2000 + i*500);   // 2000 → 8000 mm
 // hauteurs des niveaux de lisses (dessus de lisse) : H / (N + 1), le sol étant le niveau 0 —
 // ou, si b.customLevels est défini (formulaire Meuble), ces hauteurs exactes, non réparties.
 const levelsY = b => {

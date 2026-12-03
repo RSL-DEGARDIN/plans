@@ -617,6 +617,7 @@ body.share .sharetag{display:block}
       <button data-v="cote">Côté</button>
       <button id="tCot3" class="on">Cotes</button>
       <button id="tLab3" class="on">Repères</button>
+      <button id="tGrid3" class="on">Grille</button>
     </div>
     <div class="vtools vcol">
       <button id="tPal3">Palettes</button>
@@ -2562,7 +2563,11 @@ async function printPlan(){
   // state.selected reste vide pendant les captures 3D : le cadre cyan de sélection ne doit
   // apparaître ni sur la vue 3D de la page 3, ni sur une élévation qui contiendrait par hasard
   // la travée sélectionnée à l'écran.
-  const img3d = View3D.snapshot(2000, 1150);   // page 3 : vue 3D recadrée
+  // deux dernières pages : même vue 3D, variante « avec palettes » puis « sans palettes »
+  const palBak3d = state.showPal;
+  state.showPal = true;  const img3dPal   = View3D.snapshot(2000, 1150);
+  state.showPal = false; const img3dNoPal = View3D.snapshot(2000, 1150);
+  state.showPal = palBak3d;
   const elevs = View3D.elevations(1300, 1000); // page 2 : une vue de côté (à plat) par hauteur d'échelle distincte
   state.selected = sel; selTxt = selTB; buildItems(); View3D.refresh();
   drawDims(sel.length===1 ? state.bays.find(b=>b.id===sel[0]) : null);
@@ -2595,6 +2600,17 @@ async function printPlan(){
     : '';
   const brandTxt = [esc(RKP.brand.nom), esc(RKP.brand.adresse)].filter(Boolean).join(' · ');
   const brandRight = (brandTxt ? brandTxt + '<br>' : '') + edit;
+  // une page « Vue 3D » (variante avec/sans palettes) ; rien si pas d'image (plan vide / 3D indispo)
+  const page3d = (img, sub) => img ? `<div class="p-page2">
+      <div class="p-head">
+        <div style="display:flex;align-items:center;gap:10px">${brandLogo}
+          <div><h1>Vue 3D</h1><div class="p-sub">${sub}</div></div></div>
+        <div class="p-sub" style="text-align:right">${brandRight}</div>
+      </div>
+      <img class="p-3d" src="${img}" alt="Vue 3D">
+      <div class="p-sub" style="margin-top:3mm"><a href="${esc(link3d)}">Lien 3D dynamique</a></div>
+      ${lic}
+    </div>` : '';
   const wrap = document.getElementById('printArea');
   wrap.innerHTML = `
     <div class="p-head">
@@ -2628,18 +2644,7 @@ async function printPlan(){
       </div>
       ${lic}
     </div>
-    ${img3d ? `<div class="p-page2">
-      <div class="p-head">
-        <div style="display:flex;align-items:center;gap:10px">
-          ${brandLogo}
-          <div><h1>Vue 3D</h1></div>
-        </div>
-        <div class="p-sub" style="text-align:right">${brandRight}</div>
-      </div>
-      <img class="p-3d" src="${img3d}" alt="Vue 3D">
-      <div class="p-sub" style="margin-top:3mm"><a href="${esc(link3d)}">Lien 3D dynamique</a></div>
-      ${lic}
-    </div>` : ''}`;
+    ${page3d(img3dPal,'Avec palettes')}${page3d(img3dNoPal,'Sans palettes')}`;
   document.body.classList.add('printing');
   const title = document.title;
   if(state.name.trim()) document.title = state.name.trim();   // nom proposé pour le PDF
@@ -3233,7 +3238,7 @@ const View3D = (function(){
   const $ = s => document.querySelector(s);
   const v3 = (x,y,z) => new THREE.Vector3(x,y,z);
   const V = { el:$('#viewer3d'), on:false, key:'', maxD:150 };
-  let showCot = true, viewMode = 'iso', GEO = new Map(), EDG = new Map(), elevCam = null;
+  let showCot = true, showGrid = true, viewMode = 'iso', GEO = new Map(), EDG = new Map(), elevCam = null;
   // hauteur chargée (mm) à la position y (dessus de lisse ou sol), bornée pour garder 200mm sous la prochaine lisse.
   // clear=0 pour le dernier niveau (pas de lisse au-dessus, donc pas de dégagement de levage à réserver).
   const palHAt = (ceil, y, clear) => { const h = Math.min(PAL.h, ceil - y - clear); return h >= 200 ? h : 0; };
@@ -3305,6 +3310,7 @@ const View3D = (function(){
     $('#tPal3').classList.toggle('on', state.showPal);
     $('#tPal3').onclick=e=>{ state.showPal=!state.showPal; e.currentTarget.classList.toggle('on',state.showPal); document.getElementById('tPal').classList.toggle('on',state.showPal); buildItems(); build3D(); };
     $('#tCot3').onclick=e=>{ showCot=!showCot; e.currentTarget.classList.toggle('on',showCot); build3D(); };
+    $('#tGrid3').onclick=e=>{ showGrid=!showGrid; e.currentTarget.classList.toggle('on',showGrid); if(V.grid) V.grid.visible=showGrid; render(); };
     $('#tLab3').classList.toggle('on', state.labelsVisible);
     $('#tLab3').onclick=e=>{ state.labelsVisible=!state.labelsVisible; e.currentTarget.classList.toggle('on',state.labelsVisible); document.getElementById('bLabel').classList.toggle('on',state.labelsVisible); drawLabels(); build3D(); };
     $('#tDeck3').classList.toggle('on', state.deck);
@@ -3432,7 +3438,7 @@ const View3D = (function(){
     if(V.group){ V.scene.remove(V.group); dispose(V.group); }
     GEO=new Map(); EDG=new Map();
     const g=new THREE.Group(); V.group=g; V.scene.add(g);
-    V.key=snapKey(); ensureFloor();
+    V.key=snapKey(); ensureFloor(); if(V.grid) V.grid.visible = showGrid;   // grille affichable/masquable (écran + impression)
     const frontByRun = runFaceMap();
     const hs=[...new Set(state.bays.map(b=>b.height))].sort((a,c)=>a-c);
     $('#vtag3').textContent = state.bays.length

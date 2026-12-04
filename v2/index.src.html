@@ -443,6 +443,12 @@ body.share .sharetag{display:block}
             <option value="1000">1000×1200</option>
           </select>
         </div>
+        <div style="display:flex;align-items:center;gap:8px;flex:0 0 auto">
+          <label style="white-space:nowrap">Haut. pal.</label>
+          <input type="number" id="whPalH" step="100" min="0" placeholder="libre" style="width:72px"
+            title="Hauteur fine hors-tout des palettes (mm). Vide = libre : RackPlan ajuste la hauteur comme aujourd'hui. Imposée : respectée dans tous les racks, avec ~200 mm libres sous la lisse du dessus.">
+          <span class="u">mm</span>
+        </div>
         <button class="btn ghost" id="bRotAll" aria-label="Pivoter le plan de 90°"
           style="width:32px;height:32px;padding:0;justify-content:center;border-radius:6px;flex:0 0 auto"
           title="Pivoter tout le plan de 90° (horizontal / vertical)">
@@ -702,7 +708,7 @@ const aisle = () => Math.max(0, Math.round(+state.warehouse.aisle) || 0);
 const SHARE = /^#3d=/.test(location.hash);
 if(SHARE) document.body.classList.add('share');   // mise en page client avant tout dessin
 const state = {
-  warehouse:{ width:30000, depth:18000, gridSize:100, aisle:3000, back:200 },
+  warehouse:{ width:30000, depth:18000, gridSize:100, aisle:3000, back:200, palH:0 },
   face:'SF',                              // SF = simple-face, DF = deux travées adossées
   bays:[], selected:[], snap:true, measureMode:false, cotes:[], showTotals:true, showPal:false, sabots:true, deck:false, deckWood:false, galva:true, gridVisible:true, labelsVisible:true, labels:[], texts:[], pallet:800, name:'',
   upright:100, beam:2700, levels:2, seq:1, runSeq:1,
@@ -2345,7 +2351,7 @@ function renderPitch(){ /* bloc d'info retiré */ }
 function loadData(d){
   const rows = d.bays || d.elements;
   if(!Array.isArray(rows)) throw new Error('JSON invalide');
-  const WH = {width:30000,depth:18000,gridSize:100,aisle:3000,back:200}, dw = d.warehouse||{};
+  const WH = {width:30000,depth:18000,gridSize:100,aisle:3000,back:200,palH:0}, dw = d.warehouse||{};
   state.warehouse = {};
   for(const k in WH) state.warehouse[k] = Number.isFinite(+dw[k]) && dw[k]!=='' && dw[k]!=null ? +dw[k] : WH[k];
   const safeId = (v, def) => String(v||'').replace(/[^\w-]/g,'').slice(0,24) || def;   // ids affichés en HTML
@@ -2386,6 +2392,7 @@ function loadData(d){
   document.getElementById('whAisle').value = state.warehouse.aisle;
   document.getElementById('whBack').value = state.warehouse.back;
   document.getElementById('whPal').value = String(state.pallet);
+  document.getElementById('whPalH').value = state.warehouse.palH || '';
   document.getElementById('gridSel').value = String(state.warehouse.gridSize);
   document.getElementById('fGrid').textContent = state.warehouse.gridSize+' mm';
   state.selected = []; selLabel = null;
@@ -3074,6 +3081,15 @@ document.getElementById('whPal').onchange = e=>{
   toast('Palette '+state.pallet+'×1200 appliquée à tout l\'entrepôt');
 };
 
+// Hauteur de palette imposée (mm, fine hors-tout) — vide = libre ; sinon respectée dans tous les racks (vue 3D + impression)
+document.getElementById('whPalH').onchange = e=>{
+  const v = Math.max(0, Math.round(+e.target.value||0));
+  state.warehouse.palH = v;
+  e.target.value = v || '';
+  refresh3D(); renderJSON();
+  toast(v ? 'Hauteur palette imposée : '+v+' mm' : 'Hauteur palette : libre');
+};
+
 const paintEch = selList('echSel', UPRIGHTS, 'upright', '');
 const paintLis = selList('lisSel', BEAMS, 'beam', '');
 const paintLev = stepList('levMinus','levPlus','levVal', LEVELS, 'levels', v=>v+' niv.');
@@ -3149,7 +3165,7 @@ window.addEventListener('keyup', e=>{ if(e.code==='Space') spaceDown=false; });
 /* ---------- État initial : une seule travée DÉPART ---------- */
 function resetPlan(silent, withDepart=true){
   rslHandle = null;   // nouveau plan : « Enregistrer » redemandera un fichier, pas d'écrasement de l'ancien
-  state.warehouse = { width:30000, depth:18000, gridSize:100, aisle:3000, back:200 };
+  state.warehouse = { width:30000, depth:18000, gridSize:100, aisle:3000, back:200, palH:0 };
   state.bays = []; state.selected = []; state.seq = 1; state.runSeq = 1; state.cotes = []; state.labels = []; selLabel = null;
   state.texts = []; selTxt = null; refreshCoteList();
   state.name = ''; document.getElementById('dossier').value = '';
@@ -3163,6 +3179,7 @@ function resetPlan(silent, withDepart=true){
   document.getElementById('whD').value = state.warehouse.depth;
   document.getElementById('whAisle').value = state.warehouse.aisle;
   document.getElementById('whBack').value = state.warehouse.back;
+  document.getElementById('whPalH').value = '';
   document.getElementById('gridSel').value = state.warehouse.gridSize;
   document.getElementById('fGrid').textContent = state.warehouse.gridSize+' mm';
   chipsAll(); drawGrid();
@@ -3241,7 +3258,10 @@ const View3D = (function(){
   let showCot = true, showGrid = true, viewMode = 'iso', GEO = new Map(), EDG = new Map(), elevCam = null;
   // hauteur chargée (mm) à la position y (dessus de lisse ou sol), bornée pour garder 200mm sous la prochaine lisse.
   // clear=0 pour le dernier niveau (pas de lisse au-dessus, donc pas de dégagement de levage à réserver).
-  const palHAt = (ceil, y, clear) => { const h = Math.min(PAL.h, ceil - y - clear); return h >= 200 ? h : 0; };
+  const palHAt = (ceil, y, clear) => {
+    if(state.warehouse.palH > 0) return state.warehouse.palH;   // hauteur imposée (fine hors-tout) : identique dans tous les racks, à tous les niveaux
+    const h = Math.min(PAL.h, ceil - y - clear); return h >= 200 ? h : 0;
+  };
 
   function init3D(){
     if(!window.THREE){ V.el.insertAdjacentHTML('beforeend','<div class="verr">Visualisation 3D indisponible (Three.js non chargé).</div>'); return false; }

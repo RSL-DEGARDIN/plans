@@ -1734,8 +1734,12 @@ function wireElevDrag(el, run){
     } else {
       v = snap(v);
       const levels = levelsY(b).slice(), idx = active.idx;
-      const lo = idx>0 ? levels[idx-1]+100 : 100;
-      const hi = idx<levels.length-1 ? levels[idx+1]-100 : Math.min(...bayLadderBounds(b))-100;
+      // hauteur palette imposée : garder sous chaque niveau de quoi loger une palette
+      // (hauteur palette + 200 mm de jeu + 100 mm de lisse). Sinon garde minimale de 100 mm.
+      const palH = state.warehouse.palH||0, gap = palH>0 ? palH+300 : 100;
+      const lo = (idx>0 ? levels[idx-1] : 0) + gap;
+      const hi = idx<levels.length-1 ? levels[idx+1]-gap : Math.min(...bayLadderBounds(b))-100;
+      if(palH>0 && v < lo && !active.warned){ toast('Palette '+palH+' mm imposée : '+gap+' mm mini sous un niveau (palette + 200 jeu + lisse)'); active.warned = true; }
       levels[idx] = Math.max(lo, Math.min(hi, v));
       b.customLevels = levels; b.levels = levels.length;
     }

@@ -1925,8 +1925,8 @@ function renderProps(){
     refreshAll();
   });
   const bumpRot = d=>{
-    const v = ((Math.round(depart.rotation||0)+d)%360+360)%360;
-    bays.forEach(b=>b.rotation=v); if(partner) runBaysOf(partner).forEach(b=>b.rotation=v);
+    // rotation rigide autour de l'origine du DEPART : les SUITE (et la face arrière) suivent
+    rotateBaysBy([...bays, ...(partner?runBaysOf(partner):[])], d, depart);
     refreshAll();
   };
   document.getElementById('mRPlus').onclick = ()=>bumpRot(15);
@@ -2668,11 +2668,24 @@ async function printPlan(){
   setTimeout(()=>{ window.print(); document.body.classList.remove('printing'); document.title = title; }, 260);
 }
 
+// Rotation rigide d'un groupe de travées autour d'un point fixe (pivot = l'origine d'une travée) :
+// chaque travée pivote ET se repositionne, donc les SUITE restent accrochées à leur DEPART.
+// (Ne changer que b.rotation fait tourner chaque travée sur sa propre origine -> la file se disloque.)
+function rotateBaysBy(bays, deg, pivot){
+  const a = deg*Math.PI/180, c = Math.cos(a), s = Math.sin(a);
+  bays.forEach(b=>{
+    const dx = b.x - pivot.x, dy = b.y - pivot.y;
+    b.x = Math.round(pivot.x + dx*c - dy*s);
+    b.y = Math.round(pivot.y + dx*s + dy*c);
+    b.rotation = (((b.rotation||0) + deg) % 360 + 360) % 360;
+  });
+}
 function rotateSel(){
   if(selTxt){ const tx=state.texts.find(t=>t.id===selTxt); tx.rotation=((tx.rotation||0)+90)%360;
     drawTexts(); renderJSON(); return toast('Annotation pivotée +90°'); }
   if(!state.selected.length) return toast('Sélectionnez une travée à pivoter');
-  state.selected.forEach(id=>{ const b=state.bays.find(x=>x.id===id); b.rotation=((b.rotation||0)+90)%360; });
+  const sel = state.selected.map(id=>state.bays.find(x=>x.id===id)).filter(Boolean);
+  if(sel.length) rotateBaysBy(sel, 90, sel[0]);   // pivot = 1re travée sélectionnée (le DEPART d'une file)
   buildItems(); if(state.selected.length===1) drawDims(state.bays.find(b=>b.id===state.selected[0]),false);
   renderProps(); toast('Rotation +90°');
 }

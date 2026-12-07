@@ -1540,7 +1540,14 @@ function setLadderH(b, idx, val){   // val = null -> Auto
   // plus aucune échelle (elles sont déjà à cette hauteur), donc plus de contagion sur la voisine.
   // Régler UNE seule échelle laisse les bornes inégales -> pas de promotion (l'échelle reste seule).
   const hs = bayLadderBounds(b);
-  if(hs.length && hs.every(h => h === hs[0])){ b.height = hs[0]; b.ladderH = undefined; }
+  if(hs.length && hs.every(h => h === hs[0])){
+    b.height = hs[0];
+    // On ne vide ladderH (retour à l'auto) que si le défaut redonne bien la même hauteur. Si la
+    // travée suivante est plus haute, l'échelle droite PARTAGÉE vaut par défaut max(h, voisine) :
+    // la vider la ferait remonter à la voisine. On garde alors la valeur imposée pour la figer.
+    const nx = nextInRun(b);
+    if(!nx || nx.height <= hs[0]) b.ladderH = undefined;
+  }
 }
 function parseNiveaux(s){ return String(s).split(/[;,\s]+/).map(Number).filter(n=>n>0).sort((a,b)=>a-b); }
 // +/- sur le nombre de niveaux : prolonge/retire le dernier niveau en gardant le pas en cours

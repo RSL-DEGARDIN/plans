@@ -727,6 +727,12 @@ const RACK_HEIGHTS = Array.from({length:13}, (_,i)=>2000 + i*500);   // 2000 →
 const levelsY = b => {
   if(b.customLevels && b.customLevels.length) return b.customLevels.slice().sort((x,y)=>x-y);
   const n = b.levels || 2;
+  const palH = state.warehouse.palH||0;
+  if(palH>0){   // hauteur palette imposée : répartition régulière, mais chaque niveau laisse passer une palette dessous (palette + 200 jeu + 100 lisse)
+    const gap = palH+300, cap = b.height-100, out = [];
+    for(let i=0;i<n;i++){ const lo = (i>0?out[i-1]:0)+gap, even = b.height*(i+1)/(n+1); out.push(Math.round(Math.min(cap, Math.max(even, lo)))); }
+    return out;
+  }
   return Array.from({length:n}, (_,i)=> Math.round(b.height*(i+1)/(n+1))); };
 // plancher d'un niveau donné (index dans levelsY, du bas vers le haut) : 'F' fil, 'B' bois, '' aucun.
 // b.lvlDeck (détail par niveau) prime ; sinon on retombe sur le réglage uniforme de la travée.

@@ -2102,7 +2102,31 @@ function bom(){
   return [...ladders, ...beams, ...sabots, ...decks, ...deckWoods, ...chevilles];
 }
 const decksOf = b => { const dk=deckOf(b); return dk ? dk[0]*filLevels(b) : 0; };
+// ---- Temps de montage estimé (barème Polypal France, août 2011), en minutes ----
+// Échelle = assemblage (nb boulons × 0,7) + dressage (par tranche de hauteur).
+const MT_BOLT = 0.7;
+const MT_BOLTS = {2000:6,2250:8,2500:8,2750:7,3000:9,3250:8,3500:10,3750:10,4000:9,4250:11,4500:10,4750:12,5000:11,5250:13,5500:13,5750:12,6000:14,6250:13,6500:15,6750:14,7000:14,7250:16,7500:15,7750:17,8000:16,8250:16,8500:18,8750:17,9000:19,9250:18,9500:20,9750:20,10000:19,10250:21};
+const MT_LISSE_LE = {1800:2,2700:3,3300:4,3600:4};   // écartement entre niveaux ≤ 1800 mm, mn/lisse
+const MT_LISSE_GT = {1800:3,2700:4,3300:4,3600:4};   // écartement entre niveaux > 1800 mm, mn/lisse
+const MT_CHEVILLE = 5;   // mn par cheville de fixation au sol (2 par échelle ; celles des sabots sont incluses dans le sabot)
+const MT_SABOT = 16;     // mn par sabot (pose de 4 chevilles incluse)
+const mtNearest = (obj,v) => Object.keys(obj).map(Number).reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)?b:a);
+function montageMinutes(){
+  let ech=0, lis=0, chev=0, sab=0;
+  state.bays.forEach(b=>{
+    ladderHeights(b).forEach(h=>{ const nb = MT_BOLTS[h] ?? MT_BOLTS[mtNearest(MT_BOLTS,h)];
+      ech += nb*MT_BOLT + (h<=4250 ? 10 : h<=5750 ? 12 : 15); });
+    const lv = levelsY(b); let prev=0, maxGap=0; lv.forEach(y=>{ if(y-prev>maxGap) maxGap=y-prev; prev=y; });
+    const tab = maxGap>1800 ? MT_LISSE_GT : MT_LISSE_LE;
+    lis += beamsOf(b) * (tab[b.beam] ?? tab[mtNearest(tab,b.beam)]);
+    chev += 2*laddersOf(b)*MT_CHEVILLE;
+    if(state.sabots) sab += sabotsOf(b)*MT_SABOT;
+  });
+  return { ech, lis, chev, sab, total: ech+lis+chev+sab };
+}
+const fmtDuree = mn => { const t=Math.round(mn); if(t<60) return t+' min'; const h=Math.floor(t/60), m=t%60; return h+' h'+(m?' '+String(m).padStart(2,'0'):''); };
 function renderStats(){
+  const mt = montageMinutes();
   const dep = state.bays.filter(b=>b.mode==='depart').length, sui = state.bays.length - dep;
   const ladders = state.bays.reduce((s,b)=>s+laddersOf(b),0);
   const beams = state.bays.reduce((s,b)=>s+beamsOf(b),0);
@@ -2120,7 +2144,8 @@ function renderStats(){
     <div class="stat"><span>Emplacements palettes</span><b>${state.bays.reduce((a,b)=>a+palsOf(b)*((b.levels||2)+1),0)}</b></div>
     <div class="stat"><span>Sabots de protection</span><b>${state.sabots ? state.bays.reduce((a,b)=>a+sabotsOf(b),0) : 0}</b></div>
     <div class="stat"><span>Plateaux fil</span><b>${state.bays.reduce((a,b)=>a+decksOf(b),0)}</b></div>
-    <div class="stat"><span>Surface au sol</span><b>${((state.warehouse.width*state.warehouse.depth)/1e6).toFixed(1)} m²</b></div>`;
+    <div class="stat"><span>Surface au sol</span><b>${((state.warehouse.width*state.warehouse.depth)/1e6).toFixed(1)} m²</b></div>
+    <div class="stat" title="Échelles ${fmtDuree(mt.ech)} · Lisses ${fmtDuree(mt.lis)} · Chevilles ${fmtDuree(mt.chev)} · Sabots ${fmtDuree(mt.sab)}"><span>Temps de montage estimé</span><b>${fmtDuree(mt.total)}</b></div>`;
   renderBom();
 }
 function renderBom(){

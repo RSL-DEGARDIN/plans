@@ -338,6 +338,10 @@ body.share .sharetag{display:block}
       <svg width="16" height="16" viewBox="0 0 24 24"><path d="M5 20 7 10h10l2 10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"
         fill="#f5c518" stroke="#92650a" stroke-width="1.5" stroke-linejoin="round"/></svg>
     </button>
+    <button class="btn ghost" id="tBut" title="Butées de palettes : 1 par niveau de lisses et par travée, côté arrière (tout le plan)" aria-label="Butées de palettes">
+      <svg width="16" height="16" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1" fill="#e25303" stroke="#9a3a02" stroke-width="1.2"/>
+        <path d="M5 12v7M19 12v7" stroke="#9a3a02" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
     <button class="btn ghost on" id="tTotals" title="Cotes hors-tout des ensembles" aria-label="Cotes hors-tout des ensembles">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14"/><path d="M21 5v14"/><path d="M6 12h12"/><path d="m9 9-3 3 3 3"/><path d="m15 9 3 3-3 3"/></svg>
@@ -723,7 +727,7 @@ if(SHARE) document.body.classList.add('share');   // mise en page client avant t
 const state = {
   warehouse:{ width:30000, depth:18000, gridSize:100, aisle:3000, back:200, palH:0 },
   face:'SF',                              // SF = simple-face, DF = deux travées adossées
-  bays:[], selected:[], snap:true, measureMode:false, cotes:[], showTotals:true, showPal:false, sabots:true, deck:false, deckWood:false, galva:true, gridVisible:true, labelsVisible:true, labels:[], texts:[], pallet:800, name:'',
+  bays:[], selected:[], snap:true, measureMode:false, cotes:[], showTotals:true, showPal:false, sabots:true, butees:false, deck:false, deckWood:false, galva:true, gridVisible:true, labelsVisible:true, labels:[], texts:[], pallet:800, name:'',
   upright:100, beam:2700, levels:2, seq:1, runSeq:1,
   rackH:3500                              // hauteur des échelles des nouvelles travées
 };
@@ -906,7 +910,7 @@ function buildItems(){
   lItems.destroyChildren();
   const s = scale();
   const bad = overlapping();
-  const faceByRun = state.sabots ? runFaceMap() : null;
+  const faceAll = runFaceMap(), faceByRun = state.sabots ? faceAll : null, optsByRun = meubleOptsMap();
   state.bays.forEach(b=>{
     const {w,h} = size(b), sel = state.selected.includes(b.id), ko = bad.includes(b.id);
     const g = new Konva.Group({ id:b.id, x:b.x, y:b.y, rotation:b.rotation||0, draggable:true });
@@ -928,6 +932,24 @@ function buildItems(){
         g.add(new Konva.Rect({ x:cx-pw/2, y:cy-50, width:pw, height:100, cornerRadius:50,
           fill:'#f5c518', stroke:'#92650a', strokeWidth:1/s, listening:false })); }
     });
+    // options de sécurité — arrière = côté opposé à l'allée (y=depth si l'allée est devant, sinon y=0)
+    { const front = faceAll[b.run], mo = optsByRun[b.run];
+      if(state.butees){ const ry = front ? b.depth-100 : 100;   // butée : 100 mm en retrait de l'arrière
+        g.add(new Konva.Line({ points:[p.beams[0].x, ry, p.beams[0].x+b.beam, ry], stroke:C.orangeDark,
+          strokeWidth:30, dash:[70,50], listening:false })); }
+      if(mo){
+        // protection latérale : plaque à l'extérieur de l'échelle d'extrémité, sur toute la profondeur
+        // (en DF, la face avant ponte aussi le jeu dos-à-dos : une seule pièce 2×1100)
+        const latH = b.depth + (mo.df && front ? back() : 0);
+        const lat = x => g.add(new Konva.Rect({ x, y:0, width:60, height:latH, fill:'#f5c518',
+          stroke:'#92650a', strokeWidth:1/s, listening:false }));
+        if(mo.lat[0] && b.id===mo.first) lat(p.ladders[0].x - 110);
+        if(mo.lat[1] && b.id===mo.last){ const l = p.ladders[p.ladders.length-1]; lat(l.x + l.w + 50); }
+        if(mo.filet){ const fy = front ? b.depth+60 : -60;   // filet arrière : trait le long de l'arrière
+          g.add(new Konva.Line({ points:[0, fy, bayW(b), fy], stroke:'#64748b', strokeWidth:40,
+            dash:[120,80], listening:false })); }
+      }
+    }
     // palettes vues de dessus : plateau bois + charge, centrées en profondeur (débord de 50 mm)
     if(state.showPal){
       const n = palsOf(b), pw = b.pallet, gap = (b.beam - n*pw)/(n+1), py = (b.depth - PAL_D)/2;
@@ -1520,6 +1542,41 @@ function partnerRunOf(depart){
     && Math.max(depart.x, x.x) < Math.min(depart.x + rw, x.x + bayW(x)));
   return o ? o.run : null;
 }
+// Options de sécurité par meuble, portées par la travée DÉPART : protLat=[côté T1, côté Tn]
+// (protection latérale d'échelle d'extrémité) et filet (filet arrière antichute, simple face).
+// En double-face les deux faces forment un seul meuble : on écrit sur les deux DÉPART, on lit l'un OU l'autre.
+function meubleDeparts(run){
+  const bays = runBaysOf(run), dep = bays.find(b=>b.mode==='depart') || bays[0];
+  if(!dep) return [];
+  const pr = partnerRunOf(dep), out = [dep];
+  if(pr){ const pb = runBaysOf(pr), pd = pb.find(b=>b.mode==='depart') || pb[0]; if(pd) out.push(pd); }
+  return out;
+}
+function meubleOptsMap(){
+  const out = {};
+  [...new Set(state.bays.map(b=>b.run))].forEach(run=>{
+    const bays = runBaysOf(run), ds = meubleDeparts(run), dep = ds[0];
+    if(!dep) return;
+    const partner = ds[1] ? ds[1].run : null;
+    out[run] = { partner, df: !!partner, first: dep.id, last: bays[bays.length-1].id,
+      lat: [0,1].map(i=>ds.some(d=>Array.isArray(d.protLat) && !!d.protLat[i])),
+      filet: !partner && dep.filet===true,   // filet arrière : simple face uniquement (en DF l'arrière est l'autre face)
+      len: bays.reduce((s,b)=>s+bayW(b),0),
+      h: Math.max(...bays.map(b=>Math.max(...ladderHeights(b)))) };
+  });
+  return out;
+}
+// totaux des options par meuble — une seule fois par meuble, même en double face (2 files)
+function meubleOptsTotals(){
+  const om = meubleOptsMap(), seen = new Set(), t = { latSF:0, latDF:0, filM2:0, filByH:{} };
+  Object.entries(om).forEach(([run,mo])=>{
+    if(seen.has(run)) return; seen.add(run); if(mo.partner) seen.add(mo.partner);
+    const n = (mo.lat[0]?1:0) + (mo.lat[1]?1:0); if(mo.df) t.latDF += n; else t.latSF += n;
+    if(mo.filet){ const m2 = mo.len*mo.h/1e6, f = t.filByH[mo.h] = t.filByH[mo.h] || {m2:0, ml:0};
+      f.m2 += m2; f.ml += mo.len/1000; t.filM2 += m2; }
+  });
+  return t;
+}
 function moveRun(run, dx, dy){
   state.bays.filter(b=>b.run===run).forEach(b=>{ b.x = Math.round(b.x+dx); b.y = Math.round(b.y+dy); });
 }
@@ -1637,6 +1694,12 @@ function elevSVG(bays, availW){
   let g = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Vue de face du meuble"
     data-sc="${sc}" data-mt="${mt}" data-maxh="${maxH}">`;
   g += `<line x1="${X(0)}" x2="${X(totalW)}" y1="${Z(0)}" y2="${Z(0)}" stroke="rgba(143,160,184,.45)"/>`;
+  const mo = meubleOptsMap()[bays[0].run];
+  // filet arrière : maille 200×200 mm derrière tout le meuble
+  if(mo && mo.filet){ const st = +(200*sc).toFixed(2), pid = 'filet'+bays[0].run.replace(/\W/g,'');
+    g += `<defs><pattern id="${pid}" patternUnits="userSpaceOnUse" x="${X(0)}" y="${Z(0)}" width="${st}" height="${st}">`
+      + `<path d="M0 0H${st}M0 0V${st}" stroke="#94a3b8" stroke-width="0.8" fill="none"/></pattern></defs>`
+      + `<rect x="${X(0)}" y="${Z(mo.h)}" width="${X(totalW)-X(0)}" height="${Z(0)-Z(mo.h)}" fill="url(#${pid})" style="pointer-events:none"><title>Filet arrière antichute maille 200×200</title></rect>`; }
   bays.forEach((b,i)=>{
     const p = parts(b);
     const lvls = levelsY(b);
@@ -1686,6 +1749,9 @@ function elevSVG(bays, availW){
     }
     p.ladders.forEach((r,j)=>{
       const lx = X(offs[i]+r.x+r.w/2), h = ladderHeights(b)[j];
+      // protection latérale sur l'échelle d'extrémité : repère jaune au pied (400 mm)
+      if(mo && ((mo.lat[0] && b.id===mo.first && j===0) || (mo.lat[1] && b.id===mo.last && j===p.ladders.length-1)))
+        g += `<rect x="${lx-6}" y="${Z(400)}" width="12" height="${Z(0)-Z(400)}" fill="#f5c518" stroke="#92650a" stroke-width="1" style="pointer-events:none"><title>Protection latérale d'échelle</title></rect>`;
       g += `<g class="elevLadder" data-bay="${i}" data-ladder="${j}" style="cursor:ns-resize;touch-action:none">
         <line x1="${lx}" x2="${lx}" y1="${Z(0)}" y2="${Z(h)}" stroke="${C.blue}" stroke-width="4"/>
         <circle cx="${lx}" cy="${Z(h)}" r="7" fill="${C.blue}" stroke="#fff" stroke-width="1.5"><title>Échelle ${h} mm (glisser pour changer la hauteur)</title></circle>
@@ -1834,6 +1900,7 @@ function renderProps(){
   const depart = bays.find(x=>x.mode==='depart') || bays[0];
   const partner = partnerRunOf(depart);
   const last = bays[bays.length-1];
+  const mOpts = meubleOptsMap()[run] || { lat:[false,false], filet:false };
   box.innerHTML = `<div class="card">
     <div class="mhead">
       <label class="narrow">Nom<input type="text" id="mName" value="${(nameOfRun(run)||'').replace(/"/g,'&quot;')}" placeholder="${runLabel(run)}" maxlength="24"></label>
@@ -1872,6 +1939,19 @@ function renderProps(){
       </button>
     </div>
     <div class="svgbox" id="meubleElev" style="margin-top:4px"></div>
+    <div style="display:flex;align-items:center;gap:6px;margin-top:10px;flex-wrap:wrap">
+      <span style="flex:1 1 auto;font-size:var(--text-sm);color:var(--txt-dim)" title="Protection latérale d'échelle à l'extrémité du meuble : côté T1 et/ou côté T${bays.length}${partner?' (pièce double face 2×1100)':''}">Protections latérales</span>
+      <div class="facesel" title="Protection latérale sur l'échelle d'extrémité côté T1 et/ou côté T${bays.length}">
+        <input type="checkbox" id="mLatS" ${mOpts.lat[0]?'checked':''}><label for="mLatS">T1</label>
+        <input type="checkbox" id="mLatE" ${mOpts.lat[1]?'checked':''}><label for="mLatE">T${bays.length}</label>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;margin-top:6px">
+      <span style="flex:1 1 auto;font-size:var(--text-sm);color:var(--txt-dim)">Filet arrière antichute <small>(maille 200×200)</small></span>
+      <div class="facesel" ${partner?'style="opacity:.45" title="Simple face uniquement : en double face, l\'arrière est l\'autre face"':'title="Filet sur toute la longueur et toute la hauteur arrière du meuble"'}>
+        <input type="checkbox" id="mFilet" ${mOpts.filet?'checked':''} ${partner?'disabled':''}><label for="mFilet">Filet</label>
+      </div>
+    </div>
     <h3 style="margin-top:12px;display:flex;align-items:center;gap:6px">
       <span style="flex:1 1 auto">Travées</span>
       <button type="button" class="btn ghost" id="mRemT" title="Retirer la dernière travée" aria-label="Retirer la dernière travée"
@@ -1968,6 +2048,17 @@ function renderProps(){
     toast('Face arrière ajoutée (ensemble double-face)');
     select([depart.id]);
   };
+  // options de sécurité du meuble : écrites sur la (les) travée(s) DÉPART, les 2 faces en double face
+  const setLat = (i, on)=>{ meubleDeparts(run).forEach(d=>{ const v = Array.isArray(d.protLat) ? d.protLat.slice(0,2) : [false,false];
+      v[i] = on; d.protLat = (v[0]||v[1]) ? v : undefined; });
+    refreshAll(); View3D.refresh();
+    toast((on ? 'Protection latérale ajoutée' : 'Protection latérale retirée') + ' côté T' + (i ? bays.length : 1)); };
+  document.getElementById('mLatS').onchange = e=>setLat(0, e.target.checked);
+  document.getElementById('mLatE').onchange = e=>setLat(1, e.target.checked);
+  document.getElementById('mFilet').onchange = e=>{ if(partner) return;
+    depart.filet = e.target.checked || undefined;
+    refreshAll(); View3D.refresh();
+    toast(e.target.checked ? 'Filet arrière antichute ajouté' : 'Filet arrière retiré'); };
   box.querySelectorAll('.trow').forEach(row=>{
     const i = +row.dataset.i, b = bays[i];
     row.querySelector('[data-f=h]').addEventListener('change', e=>{ setLadderH(b, laddersOf(b)-1, +e.target.value); refreshAll(); });
@@ -2109,7 +2200,20 @@ function bom(){
   const totSab = state.sabots ? state.bays.reduce((s,b)=>s+sabotsOf(b),0) : 0;
   const nChev = 2*totLad + 4*totSab;
   const chevilles = nChev>0 ? [{ famille:'Fixation', ref:'CHV', designation:'CHEVILLE DE FIXATION', dim:'', qte:nChev, ml:0 }] : [];
-  return [...ladders, ...beams, ...sabots, ...decks, ...deckWoods, ...chevilles];
+  // butées de palettes : 1 par niveau de lisses et par travée, rangées par longueur de lisse
+  const butees = state.butees ? BEAMS.map(l=>{
+    const qte = state.bays.filter(b=>b.beam===l).reduce((s,b)=>s+beamsOf(b)/2,0);
+    return { famille:'Butée', ref:`BUT-${l}`, designation:`BUTÉE DE PALETTE L.${l}`, dim:`${l}`, qte, ml:0 };
+  }).filter(r=>r.qte) : [];
+  // protections latérales d'échelle (par extrémité de meuble) et filet arrière (m², par hauteur)
+  const mt = meubleOptsTotals();
+  const lats = [
+    mt.latSF && { famille:'Protection', ref:`PLE-${DEPTH}`, designation:`PROTECTION LATÉRALE D'ÉCHELLE P.${DEPTH}`, dim:`${DEPTH}`, qte:mt.latSF, ml:0 },
+    mt.latDF && { famille:'Protection', ref:`PLE-2x${DEPTH}`, designation:`PROTECTION LATÉRALE D'ÉCHELLE DOUBLE FACE P.2×${DEPTH}`, dim:`2 × ${DEPTH}`, qte:mt.latDF, ml:0 }
+  ].filter(Boolean);
+  const filets = Object.entries(mt.filByH).map(([h,f])=>({ famille:'Filet', ref:`FIL-200-H${h}`,
+    designation:`FILET ARRIÈRE ANTICHUTE maille 200×200 H.${h} (m²)`, dim:`H.${h}`, qte:Math.ceil(f.m2), ml:+f.ml.toFixed(2) }));
+  return [...ladders, ...beams, ...sabots, ...butees, ...lats, ...filets, ...decks, ...deckWoods, ...chevilles];
 }
 const decksOf = b => { const dk=deckOf(b); return dk ? dk[0]*filLevels(b) : 0; };
 // ---- Temps de montage estimé (barème Polypal France, août 2011), en minutes ----
@@ -2121,9 +2225,12 @@ const MT_LISSE_GT = {1800:3,2700:4,3300:4,3600:4};   // écartement entre niveau
 const MT_CHEVILLE = 5;   // mn par cheville de fixation au sol (2 par échelle ; celles des sabots sont incluses dans le sabot)
 const MT_SABOT = 16;     // mn par sabot (pose de 4 chevilles incluse)
 const MT_PLANCHER = 2;   // mn par emplacement palette posé sur un niveau équipé d'un plancher (fil ou bois)
+const MT_BUTEE = 4;      // mn par butée de palette (barème : butée arrière, l'unité)
+const MT_PROT_LAT = 40;  // mn par protection latérale d'échelle (barème : protection tube sur sabot, 8 chevilles incluses) — à confirmer
+const MT_FILET = 5;      // mn par m² de filet arrière (barème : fond filet sur butées arrières)
 const mtNearest = (obj,v) => Object.keys(obj).map(Number).reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)?b:a);
 function montageMinutes(){
-  let ech=0, lis=0, chev=0, sab=0, plf=0;
+  let ech=0, lis=0, chev=0, sab=0, plf=0, but=0;
   state.bays.forEach(b=>{
     ladderHeights(b).forEach(h=>{ const nb = MT_BOLTS[h] ?? MT_BOLTS[mtNearest(MT_BOLTS,h)];
       // assemblage (boulons × 0,7) + dressage + paire de pieds (2 boulons × 0,7)
@@ -2135,12 +2242,15 @@ function montageMinutes(){
     if(state.sabots) sab += sabotsOf(b)*MT_SABOT;
     // planchers : 2 mn par emplacement palette sur un niveau équipé (fil ou bois) ; le sol n'a pas de plancher
     plf += MT_PLANCHER * palsOf(b) * (filLevels(b) + woodLevels(b));
+    if(state.butees) but += MT_BUTEE * beamsOf(b)/2;   // 1 butée par niveau de lisses
   });
-  return { ech, lis, chev, sab, plf, total: ech+lis+chev+sab+plf };
+  // options par meuble (comptées une fois par meuble, même en double face)
+  const mo = meubleOptsTotals(), lat = MT_PROT_LAT*(mo.latSF+mo.latDF), fil = MT_FILET*mo.filM2;
+  return { ech, lis, chev, sab, plf, but, lat, fil, total: ech+lis+chev+sab+plf+but+lat+fil };
 }
 const fmtDuree = mn => { const t=Math.round(mn); if(t<60) return t+' min'; const h=Math.floor(t/60), m=t%60; return h+' h'+(m?' '+String(m).padStart(2,'0'):''); };
 function renderStats(){
-  const mt = montageMinutes();
+  const mt = montageMinutes(), mo = meubleOptsTotals();
   const dep = state.bays.filter(b=>b.mode==='depart').length, sui = state.bays.length - dep;
   const ladders = state.bays.reduce((s,b)=>s+laddersOf(b),0);
   const beams = state.bays.reduce((s,b)=>s+beamsOf(b),0);
@@ -2157,9 +2267,12 @@ function renderStats(){
     <div class="stat"><span>Linéaire de lisses</span><b>${(ml/1000).toFixed(2)} m</b></div>
     <div class="stat"><span>Emplacements palettes</span><b>${state.bays.reduce((a,b)=>a+palsOf(b)*((b.levels||2)+1),0)}</b></div>
     <div class="stat"><span>Sabots de protection</span><b>${state.sabots ? state.bays.reduce((a,b)=>a+sabotsOf(b),0) : 0}</b></div>
+    ${state.butees ? `<div class="stat"><span>Butées de palettes</span><b>${state.bays.reduce((a,b)=>a+beamsOf(b)/2,0)}</b></div>` : ''}
+    ${mo.latSF+mo.latDF ? `<div class="stat"><span>Protections latérales d'échelles</span><b>${mo.latSF+mo.latDF}</b></div>` : ''}
+    ${mo.filM2 ? `<div class="stat"><span>Filet arrière antichute</span><b>${mo.filM2.toFixed(1)} m²</b></div>` : ''}
     <div class="stat"><span>Plateaux fil</span><b>${state.bays.reduce((a,b)=>a+decksOf(b),0)}</b></div>
     <div class="stat"><span>Surface au sol</span><b>${((state.warehouse.width*state.warehouse.depth)/1e6).toFixed(1)} m²</b></div>
-    <div class="stat" title="Échelles ${fmtDuree(mt.ech)} · Lisses ${fmtDuree(mt.lis)} · Chevilles ${fmtDuree(mt.chev)} · Sabots ${fmtDuree(mt.sab)} · Planchers ${fmtDuree(mt.plf)}"><span>Temps de montage estimé</span><b>${fmtDuree(mt.total)}</b></div>`;
+    <div class="stat" title="Échelles ${fmtDuree(mt.ech)} · Lisses ${fmtDuree(mt.lis)} · Chevilles ${fmtDuree(mt.chev)} · Sabots ${fmtDuree(mt.sab)} · Planchers ${fmtDuree(mt.plf)}${mt.but?' · Butées '+fmtDuree(mt.but):''}${mt.lat?' · Prot. latérales '+fmtDuree(mt.lat):''}${mt.fil?' · Filet '+fmtDuree(mt.fil):''}"><span>Temps de montage estimé</span><b>${fmtDuree(mt.total)}</b></div>`;
   renderBom();
 }
 function renderBom(){
@@ -2386,7 +2499,7 @@ function doExportDXF(){
   toast('Export DXF : '+a.download);
 }
 function toJSON(){
-  return { version:3, unit:'mm', name:state.name, sabots:state.sabots, deck:state.deck, deckWood:state.deckWood, galva:state.galva, gridVisible:state.gridVisible, labelsVisible:state.labelsVisible, warehouse:{...state.warehouse},
+  return { version:3, unit:'mm', name:state.name, sabots:state.sabots, butees:state.butees===true, deck:state.deck, deckWood:state.deckWood, galva:state.galva, gridVisible:state.gridVisible, labelsVisible:state.labelsVisible, warehouse:{...state.warehouse},
     cotes: state.cotes.map(c=>({...c})),
     labels: state.labels.map(l=>({...l})),
     texts: state.texts.map(t=>({...t})),
@@ -2394,6 +2507,8 @@ function toJSON(){
       upright:b.upright, beam:b.beam, levels:b.levels, height:b.height, pallet:b.pallet, depth:b.depth, section:b.section,
       rotation:Math.round(b.rotation||0), run:b.run, deck:b.deck===true, deckWood:b.deckWood===true,
       ...(Array.isArray(b.ladderH) ? {ladderH:b.ladderH} : {}),
+      ...(Array.isArray(b.protLat) && (b.protLat[0] || b.protLat[1]) ? {protLat:[!!b.protLat[0], !!b.protLat[1]]} : {}),
+      ...(b.filet===true ? {filet:true} : {}),
       ...(Array.isArray(b.lvlDeck) && b.lvlDeck.some(x=>x) ? {lvlDeck:b.lvlDeck.slice()} : {}),
       ...(Array.isArray(b.customLevels) && b.customLevels.length ? {customLevels:b.customLevels} : {}) })) };
 }
@@ -2421,6 +2536,8 @@ function loadData(d){
     depth:DEPTH, section:SECTION,
     rotation:+r.rotation||0, run:safeId(r.run,'R1'), deck:r.deck===true, deckWood:r.deckWood===true,
     ladderH: Array.isArray(r.ladderH) ? r.ladderH.map(v=>v==null?null:+v) : undefined,
+    protLat: Array.isArray(r.protLat) && (r.protLat[0]===true || r.protLat[1]===true) ? [r.protLat[0]===true, r.protLat[1]===true] : undefined,
+    filet: r.filet===true || undefined,
     customLevels: Array.isArray(r.customLevels) && r.customLevels.length ? r.customLevels.map(v=>+v) : undefined,
     lvlDeck: Array.isArray(r.lvlDeck) && r.lvlDeck.length ? r.lvlDeck.map(x=> x==='F'||x==='B' ? x : '') : undefined }));
   state.cotes = Array.isArray(d.cotes) ? d.cotes.map((c,i)=>({ id:safeId(c.id, 'COT-'+String(i+1).padStart(3,'0')),
@@ -2428,6 +2545,7 @@ function loadData(d){
   refreshCoteList();
   state.name = String(d.name||'').slice(0,60); document.getElementById('dossier').value = state.name;
   state.sabots = d.sabots !== false; document.getElementById('tSab').classList.toggle('on', state.sabots);
+  state.butees = d.butees === true; document.getElementById('tBut').classList.toggle('on', state.butees);
   state.deck = d.deck === true; document.getElementById('dDeck').checked = state.deck;
   document.getElementById('tDeck3')?.classList.toggle('on', state.deck);
   state.deckWood = d.deckWood === true; document.getElementById('tWood3')?.classList.toggle('on', state.deckWood);
@@ -2639,7 +2757,7 @@ async function printPlan(){
   drawDims(sel.length===1 ? state.bays.find(b=>b.id===sel[0]) : null);
   const by3d = RKP.lic ? (RKP.lic.revendeur || RKP.lic.nomExport || '') : '';
   const link3d = location.href.split('#')[0] + '#3d=' + await packPlan({...toJSON(), by:by3d});   // lien de la page 3
-  const rows = bom();
+  const rows = bom(), pdfMo = meubleOptsTotals();
   const dep = state.bays.filter(b=>b.mode==='depart').length;
   const st = [
     ['Travées', state.bays.length],
@@ -2650,6 +2768,9 @@ async function printPlan(){
     ['Linéaire de lisses', (state.bays.reduce((a,b)=>a+b.beam*beamsOf(b),0)/1000).toFixed(2)+' m'],
     ['Emplacements palettes', state.bays.reduce((a,b)=>a+palsOf(b)*((b.levels||2)+1),0)],
     ['Sabots de protection', state.sabots ? state.bays.reduce((a,b)=>a+sabotsOf(b),0) : 0],
+    ...(state.butees ? [['Butées de palettes', state.bays.reduce((a,b)=>a+beamsOf(b)/2,0)]] : []),
+    ...((pdfMo.latSF+pdfMo.latDF) ? [["Protections latérales d'échelles", pdfMo.latSF+pdfMo.latDF]] : []),
+    ...(pdfMo.filM2 ? [['Filet arrière antichute', pdfMo.filM2.toFixed(1)+' m²']] : []),
     ['Plateaux fil', state.bays.reduce((a,b)=>a+decksOf(b),0)],
     ['Surface entrepôt', ((state.warehouse.width*state.warehouse.depth)/1e6).toFixed(1)+' m²']
   ];
@@ -2951,6 +3072,13 @@ document.getElementById('tSab').onclick = e=>{
   e.currentTarget.classList.toggle('on', state.sabots);
   buildItems(); View3D.refresh(); renderStats();
   toast(state.sabots ? 'Sabots de protection affichés' : 'Sabots de protection masqués');
+};
+// butées de palettes : tout le plan ou rien (même principe que les sabots)
+document.getElementById('tBut').onclick = e=>{
+  state.butees = !state.butees;
+  e.currentTarget.classList.toggle('on', state.butees);
+  buildItems(); View3D.refresh(); renderStats(); renderJSON();
+  toast(state.butees ? 'Butées de palettes ajoutées (1 par niveau et par travée)' : 'Butées de palettes retirées');
 };
 // « Plancher fil/bois partout » : applique (ou retire) le plateau choisi sur toutes les travées ;
 // les 2 types de plancher sont mutuellement exclusifs (un seul à la fois par travée)
@@ -3361,12 +3489,17 @@ const View3D = (function(){
     const mc=document.createElement('canvas'); mc.width=mc.height=32; const mx=mc.getContext('2d');
     mx.strokeStyle='#7c8791'; mx.lineWidth=5; mx.strokeRect(2.5,2.5,27,27);
     const meshTex=new THREE.CanvasTexture(mc); meshTex.wrapS=meshTex.wrapT=THREE.RepeatWrapping;
+    // filet arrière antichute : maille 200×200 mm, cordage clair, fond transparent
+    const fc=document.createElement('canvas'); fc.width=fc.height=32; const fx=fc.getContext('2d');
+    fx.strokeStyle='#f1f5f9'; fx.lineWidth=2.5; fx.strokeRect(1.25,1.25,29.5,29.5);
+    const filetTex=new THREE.CanvasTexture(fc); filetTex.wrapS=filetTex.wrapT=THREE.RepeatWrapping;
     V.mat = {
       galva:new THREE.MeshStandardMaterial({color:0xb9c1c8,metalness:0.55,roughness:0.38}),
       blue:new THREE.MeshStandardMaterial({color:0x002a5b,metalness:0.15,roughness:0.45}),   // RAL 5002, un peu plus foncé
       orange:new THREE.MeshStandardMaterial({color:0xe25303,metalness:0.2,roughness:0.45}),
       sabot:new THREE.MeshStandardMaterial({color:0xf5c518,metalness:0.1,roughness:0.5}),
       wiremesh:new THREE.MeshStandardMaterial({map:meshTex,transparent:true,alphaTest:0.4,side:THREE.DoubleSide,metalness:0.4,roughness:0.5}),
+      filet:new THREE.MeshStandardMaterial({map:filetTex,transparent:true,alphaTest:0.3,side:THREE.DoubleSide,roughness:0.9}),
       wood:new THREE.MeshStandardMaterial({color:0xc49a63,roughness:0.9}),
       box:[0xc8a877,0xbf9c6a,0xd2b48a,0xb89363].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:0.85})),
       edge:new THREE.LineBasicMaterial({color:0x6b5537,transparent:true,opacity:0.5}),
@@ -3541,7 +3674,7 @@ const View3D = (function(){
     GEO=new Map(); EDG=new Map();
     const g=new THREE.Group(); V.group=g; V.scene.add(g);
     V.key=snapKey(); ensureFloor(); if(V.grid) V.grid.visible = showGrid;   // grille affichable/masquable (écran + impression)
-    const frontByRun = runFaceMap();
+    const frontByRun = runFaceMap(), optsByRun = meubleOptsMap();
     const hs=[...new Set(state.bays.map(b=>b.height))].sort((a,c)=>a-c);
     $('#vtag3').textContent = state.bays.length
       ? `Échelles H ${hs.map(fmt).join(' / ')} mm · ${state.bays.length} travée${state.bays.length>1?'s':''}` : 'Plan vide';
@@ -3578,6 +3711,25 @@ const View3D = (function(){
       // lisses avant / arrière
       const xs=p.beams[0].x*k, xc=xs+L/2, sH=SEC*k, ys=levelsY(b).map(v=>v*k);
       ys.forEach(y=>{ box(bg,L,sH,0.05,xc,y-sH/2,0.025,M.orange); box(bg,L,sH,0.05,xc,y-sH/2,D-0.025,M.orange); });
+      // options de sécurité — arrière = côté opposé à l'allée (z=D si l'allée est devant, sinon z=0)
+      { const front = frontByRun[b.run], mo = optsByRun[b.run];
+        // butée de palette (comme le configurateur EPSIRACK) : barre 40×40 d'axe en axe d'échelles,
+        // 200 mm au-dessus de la lisse, 100 mm en retrait de l'arrière, + 2 pattes vers les poteaux arrière
+        if(state.butees){ const zr = front ? D-0.1 : 0.1, zl = front ? D-0.05 : 0.05;
+          ys.forEach(y=>{ box(bg,L+u,0.04,0.04,xc,y+0.2,zr,M.orange,false);
+            [xs-u/2, xs+L+u/2].forEach(xp=>box(bg,0.04,0.04,0.1,xp,y+0.2,zl,M.orange,false)); }); }
+        if(mo){
+          // protection latérale : plaque jaune 400 mm à l'extérieur de l'échelle d'extrémité, sur la profondeur
+          // (en DF la face avant ponte aussi le jeu dos-à-dos -> une seule pièce 2×1100)
+          const dz = mo.df && front ? back()*k : 0, lat = x => box(bg,0.06,0.4,D+dz,x,0.2,(D+dz)/2,M.sabot);
+          if(mo.lat[0] && b.id===mo.first) lat(p.ladders[0].x*k - 0.08);
+          if(mo.lat[1] && b.id===mo.last) lat(p.ladders[p.ladders.length-1].x*k + u + 0.08);
+          // filet arrière antichute : toute la longueur et toute la hauteur du meuble, juste derrière les poteaux
+          if(mo.filet){ const wB=bayW(b)*k, Hf=mo.h*k, fm=M.filet.clone();
+            fm.map=M.filet.map.clone(); fm.map.repeat.set(bayW(b)/200, mo.h/200); fm.map.needsUpdate=true;
+            const pm=new THREE.Mesh(new THREE.PlaneGeometry(wB,Hf), fm); pm.position.set(wB/2, Hf/2, front ? D+0.02 : -0.02); bg.add(pm); }
+        }
+      }
       // planchers posés par niveau : fil grillé (ajouré) ou bois (lames), selon le choix de chaque niveau
       { const dk=deckOf(b);
         const dmat = dk ? meshMatFor(dk[1],b.depth) : null, pgFil = dk ? new THREE.PlaneGeometry(dk[1]*k-0.01,D-0.01) : null;

@@ -2103,7 +2103,7 @@ function bom(){
 }
 const decksOf = b => { const dk=deckOf(b); return dk ? dk[0]*filLevels(b) : 0; };
 // ---- Temps de montage estimé (barème Polypal France, août 2011), en minutes ----
-// Échelle = assemblage (nb boulons × 0,7) + dressage (par tranche de hauteur).
+// Échelle = assemblage (nb boulons × 0,7) + dressage (par tranche de hauteur) + paire de pieds (2 boulons × 0,7).
 const MT_BOLT = 0.7;
 const MT_BOLTS = {2000:6,2250:8,2500:8,2750:7,3000:9,3250:8,3500:10,3750:10,4000:9,4250:11,4500:10,4750:12,5000:11,5250:13,5500:13,5750:12,6000:14,6250:13,6500:15,6750:14,7000:14,7250:16,7500:15,7750:17,8000:16,8250:16,8500:18,8750:17,9000:19,9250:18,9500:20,9750:20,10000:19,10250:21};
 const MT_LISSE_LE = {1800:2,2700:3,3300:4,3600:4};   // écartement entre niveaux ≤ 1800 mm, mn/lisse
@@ -2115,7 +2115,8 @@ function montageMinutes(){
   let ech=0, lis=0, chev=0, sab=0;
   state.bays.forEach(b=>{
     ladderHeights(b).forEach(h=>{ const nb = MT_BOLTS[h] ?? MT_BOLTS[mtNearest(MT_BOLTS,h)];
-      ech += nb*MT_BOLT + (h<=4250 ? 10 : h<=5750 ? 12 : 15); });
+      // assemblage (boulons × 0,7) + dressage + paire de pieds (2 boulons × 0,7)
+      ech += nb*MT_BOLT + (h<=4250 ? 10 : h<=5750 ? 12 : 15) + 2*MT_BOLT; });
     const lv = levelsY(b); let prev=0, maxGap=0; lv.forEach(y=>{ if(y-prev>maxGap) maxGap=y-prev; prev=y; });
     const tab = maxGap>1800 ? MT_LISSE_GT : MT_LISSE_LE;
     lis += beamsOf(b) * (tab[b.beam] ?? tab[mtNearest(tab,b.beam)]);

@@ -596,6 +596,16 @@ body.share .sharetag{display:block}
   </div>
 </div>
 
+<div class="modal" id="newsDlg" hidden style="z-index:10001">
+  <div class="dialog" style="max-width:440px">
+    <h3>Nouveauté</h3>
+    <p style="line-height:1.5;margin:10px 0 0">RackPlan calcule maintenant le <b>temps de montage estimé</b> de l'installation (échelles, lisses, chevilles, sabots et planchers).<br><br>Vous le trouvez dans le panneau <b>« i »</b> (Informations), tout en bas du récapitulatif.</p>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:16px;cursor:pointer;font-size:var(--text-sm)">
+      <input type="checkbox" id="newsHide"> Ne plus afficher
+    </label>
+    <button class="btn" id="newsOk" style="width:100%;justify-content:center;margin-top:14px">OK</button>
+  </div>
+</div>
 <div class="modal" id="infoDlg" hidden>
   <div class="dialog" style="max-width:420px;max-height:84vh;overflow-y:auto">
     <h3>Nomenclature et informations du plan</h3>
@@ -2110,9 +2120,10 @@ const MT_LISSE_LE = {1800:2,2700:3,3300:4,3600:4};   // écartement entre niveau
 const MT_LISSE_GT = {1800:3,2700:4,3300:4,3600:4};   // écartement entre niveaux > 1800 mm, mn/lisse
 const MT_CHEVILLE = 5;   // mn par cheville de fixation au sol (2 par échelle ; celles des sabots sont incluses dans le sabot)
 const MT_SABOT = 16;     // mn par sabot (pose de 4 chevilles incluse)
+const MT_PLANCHER = 2;   // mn par emplacement palette posé sur un niveau équipé d'un plancher (fil ou bois)
 const mtNearest = (obj,v) => Object.keys(obj).map(Number).reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)?b:a);
 function montageMinutes(){
-  let ech=0, lis=0, chev=0, sab=0;
+  let ech=0, lis=0, chev=0, sab=0, plf=0;
   state.bays.forEach(b=>{
     ladderHeights(b).forEach(h=>{ const nb = MT_BOLTS[h] ?? MT_BOLTS[mtNearest(MT_BOLTS,h)];
       // assemblage (boulons × 0,7) + dressage + paire de pieds (2 boulons × 0,7)
@@ -2122,8 +2133,10 @@ function montageMinutes(){
     lis += beamsOf(b) * (tab[b.beam] ?? tab[mtNearest(tab,b.beam)]);
     chev += 2*laddersOf(b)*MT_CHEVILLE;
     if(state.sabots) sab += sabotsOf(b)*MT_SABOT;
+    // planchers : 2 mn par emplacement palette sur un niveau équipé (fil ou bois) ; le sol n'a pas de plancher
+    plf += MT_PLANCHER * palsOf(b) * (filLevels(b) + woodLevels(b));
   });
-  return { ech, lis, chev, sab, total: ech+lis+chev+sab };
+  return { ech, lis, chev, sab, plf, total: ech+lis+chev+sab+plf };
 }
 const fmtDuree = mn => { const t=Math.round(mn); if(t<60) return t+' min'; const h=Math.floor(t/60), m=t%60; return h+' h'+(m?' '+String(m).padStart(2,'0'):''); };
 function renderStats(){
@@ -2146,7 +2159,7 @@ function renderStats(){
     <div class="stat"><span>Sabots de protection</span><b>${state.sabots ? state.bays.reduce((a,b)=>a+sabotsOf(b),0) : 0}</b></div>
     <div class="stat"><span>Plateaux fil</span><b>${state.bays.reduce((a,b)=>a+decksOf(b),0)}</b></div>
     <div class="stat"><span>Surface au sol</span><b>${((state.warehouse.width*state.warehouse.depth)/1e6).toFixed(1)} m²</b></div>
-    <div class="stat" title="Échelles ${fmtDuree(mt.ech)} · Lisses ${fmtDuree(mt.lis)} · Chevilles ${fmtDuree(mt.chev)} · Sabots ${fmtDuree(mt.sab)}"><span>Temps de montage estimé</span><b>${fmtDuree(mt.total)}</b></div>`;
+    <div class="stat" title="Échelles ${fmtDuree(mt.ech)} · Lisses ${fmtDuree(mt.lis)} · Chevilles ${fmtDuree(mt.chev)} · Sabots ${fmtDuree(mt.sab)} · Planchers ${fmtDuree(mt.plf)}"><span>Temps de montage estimé</span><b>${fmtDuree(mt.total)}</b></div>`;
   renderBom();
 }
 function renderBom(){
@@ -2974,6 +2987,16 @@ document.getElementById('bText').onclick = addText;
 function openInfoDlg(){ renderStats(); refreshCoteList(); renderJSON(); document.getElementById('infoDlg').hidden = false; }
 function closeInfoDlg(){ document.getElementById('infoDlg').hidden = true; }
 document.getElementById('bInfo').onclick = openInfoDlg;
+// Popup d'annonce à l'ouverture (temps de montage) — « Ne plus afficher » mémorisé localement
+(function(){
+  const dlg = document.getElementById('newsDlg'); if(!dlg) return;
+  try { if(localStorage.getItem('rkpNews_montage')==='1') return; } catch(e){}
+  dlg.hidden = false;
+  document.getElementById('newsOk').onclick = ()=>{
+    try { if(document.getElementById('newsHide').checked) localStorage.setItem('rkpNews_montage','1'); } catch(e){}
+    dlg.hidden = true;
+  };
+})();
 document.getElementById('infoClose').onclick = closeInfoDlg;
 document.getElementById('infoDlg').onclick = e=>{ if(e.target.id==='infoDlg') closeInfoDlg(); };
 document.getElementById('bCoteClr').onclick = ()=>{

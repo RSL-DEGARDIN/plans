@@ -2213,7 +2213,7 @@ function bom(){
     mt.latDF && { famille:'Protection', ref:`PLE-2x${DEPTH}`, designation:`PROTECTION LATÉRALE D'ÉCHELLE DOUBLE FACE P.2×${DEPTH}`, dim:`2 × ${DEPTH}`, qte:mt.latDF, ml:0 }
   ].filter(Boolean);
   const filets = Object.entries(mt.filByH).map(([h,f])=>({ famille:'Filet', ref:`FIL-200-H${h}`,
-    designation:`FILET ARRIÈRE ANTICHUTE maille 200×200 H.${h} (m²)`, dim:`H.${h}`, qte:Math.ceil(f.m2), ml:+f.ml.toFixed(2) }));
+    designation:`FILET ARRIÈRE ANTICHUTE H.${h} (m²)`, dim:`H.${h}`, qte:Math.ceil(f.m2), ml:+f.ml.toFixed(2) }));
   return [...ladders, ...beams, ...sabots, ...butees, ...lats, ...filets, ...decks, ...deckWoods, ...chevilles];
 }
 const decksOf = b => { const dk=deckOf(b); return dk ? dk[0]*filLevels(b) : 0; };

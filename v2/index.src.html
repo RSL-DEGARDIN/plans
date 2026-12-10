@@ -641,6 +641,7 @@ body.share .sharetag{display:block}
       <button id="tCot3" class="on">Cotes</button>
       <button id="tLab3" class="on">Repères</button>
       <button id="tGrid3" class="on">Grille</button>
+      <button id="tBut3">Butées</button>
     </div>
     <div class="vtools vcol">
       <button id="tPal3">Palettes</button>
@@ -935,7 +936,7 @@ function buildItems(){
     // options de sécurité — arrière = côté opposé à l'allée (y=depth si l'allée est devant, sinon y=0)
     { const front = faceAll[b.run], mo = optsByRun[b.run];
       if(state.butees){ const ry = front ? b.depth-100 : 100;   // butée : 100 mm en retrait de l'arrière
-        g.add(new Konva.Line({ points:[p.beams[0].x, ry, p.beams[0].x+b.beam, ry], stroke:C.orangeDark,
+        g.add(new Konva.Line({ points:[p.beams[0].x, ry, p.beams[0].x+b.beam, ry], stroke:'#f5c518',
           strokeWidth:30, dash:[70,50], listening:false })); }
       if(mo){
         // protection latérale : plaque à l'extérieur de l'échelle d'extrémité, sur toute la profondeur
@@ -1749,9 +1750,9 @@ function elevSVG(bays, availW){
     }
     p.ladders.forEach((r,j)=>{
       const lx = X(offs[i]+r.x+r.w/2), h = ladderHeights(b)[j];
-      // protection latérale sur l'échelle d'extrémité : repère jaune au pied (400 mm)
-      if(mo && ((mo.lat[0] && b.id===mo.first && j===0) || (mo.lat[1] && b.id===mo.last && j===p.ladders.length-1)))
-        g += `<rect x="${lx-6}" y="${Z(400)}" width="12" height="${Z(0)-Z(400)}" fill="#f5c518" stroke="#92650a" stroke-width="1" style="pointer-events:none"><title>Protection latérale d'échelle</title></rect>`;
+      // protection latérale sur l'échelle d'extrémité : repère jaune au pied (400 mm), à GAUCHE de T1 et à DROITE de la dernière
+      { const isT1 = mo && mo.lat[0] && b.id===mo.first && j===0, isLast = mo && mo.lat[1] && b.id===mo.last && j===p.ladders.length-1;
+        if(isT1 || isLast) g += `<rect x="${isT1 ? lx-13 : lx+6}" y="${Z(400)}" width="7" height="${Z(0)-Z(400)}" fill="#f5c518" stroke="#92650a" stroke-width="1" style="pointer-events:none"><title>Protection latérale d'échelle</title></rect>`; }
       g += `<g class="elevLadder" data-bay="${i}" data-ladder="${j}" style="cursor:ns-resize;touch-action:none">
         <line x1="${lx}" x2="${lx}" y1="${Z(0)}" y2="${Z(h)}" stroke="${C.blue}" stroke-width="4"/>
         <circle cx="${lx}" cy="${Z(h)}" r="7" fill="${C.blue}" stroke="#fff" stroke-width="1.5"><title>Échelle ${h} mm (glisser pour changer la hauteur)</title></circle>
@@ -1947,7 +1948,7 @@ function renderProps(){
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;margin-top:6px">
-      <span style="flex:1 1 auto;font-size:var(--text-sm);color:var(--txt-dim)">Filet arrière antichute <small>(maille 200×200)</small></span>
+      <span style="flex:1 1 auto;font-size:var(--text-sm);color:var(--txt-dim)">Filet arrière antichute</span>
       <div class="facesel" ${partner?'style="opacity:.45" title="Simple face uniquement : en double face, l\'arrière est l\'autre face"':'title="Filet sur toute la longueur et toute la hauteur arrière du meuble"'}>
         <input type="checkbox" id="mFilet" ${mOpts.filet?'checked':''} ${partner?'disabled':''}><label for="mFilet">Filet</label>
       </div>
@@ -2546,6 +2547,7 @@ function loadData(d){
   state.name = String(d.name||'').slice(0,60); document.getElementById('dossier').value = state.name;
   state.sabots = d.sabots !== false; document.getElementById('tSab').classList.toggle('on', state.sabots);
   state.butees = d.butees === true; document.getElementById('tBut').classList.toggle('on', state.butees);
+  { const b3=document.getElementById('tBut3'); if(b3) b3.classList.toggle('on', state.butees); }
   state.deck = d.deck === true; document.getElementById('dDeck').checked = state.deck;
   document.getElementById('tDeck3')?.classList.toggle('on', state.deck);
   state.deckWood = d.deckWood === true; document.getElementById('tWood3')?.classList.toggle('on', state.deckWood);
@@ -3073,13 +3075,15 @@ document.getElementById('tSab').onclick = e=>{
   buildItems(); View3D.refresh(); renderStats();
   toast(state.sabots ? 'Sabots de protection affichés' : 'Sabots de protection masqués');
 };
-// butées de palettes : tout le plan ou rien (même principe que les sabots)
-document.getElementById('tBut').onclick = e=>{
+// butées de palettes : tout le plan ou rien (même principe que les sabots) — bouton barre d'outils ET vue 3D
+function toggleButees(){
   state.butees = !state.butees;
-  e.currentTarget.classList.toggle('on', state.butees);
+  document.getElementById('tBut').classList.toggle('on', state.butees);
+  const b3 = document.getElementById('tBut3'); if(b3) b3.classList.toggle('on', state.butees);
   buildItems(); View3D.refresh(); renderStats(); renderJSON();
   toast(state.butees ? 'Butées de palettes ajoutées (1 par niveau et par travée)' : 'Butées de palettes retirées');
-};
+}
+document.getElementById('tBut').onclick = toggleButees;
 // « Plancher fil/bois partout » : applique (ou retire) le plateau choisi sur toutes les travées ;
 // les 2 types de plancher sont mutuellement exclusifs (un seul à la fois par travée)
 function setDeckAll(kind, on){
@@ -3546,6 +3550,7 @@ const View3D = (function(){
     $('#tPal3').onclick=e=>{ state.showPal=!state.showPal; e.currentTarget.classList.toggle('on',state.showPal); document.getElementById('tPal').classList.toggle('on',state.showPal); buildItems(); build3D(); };
     $('#tCot3').onclick=e=>{ showCot=!showCot; e.currentTarget.classList.toggle('on',showCot); build3D(); };
     $('#tGrid3').onclick=e=>{ showGrid=!showGrid; e.currentTarget.classList.toggle('on',showGrid); if(V.grid) V.grid.visible=showGrid; render(); };
+    $('#tBut3').onclick=toggleButees;
     $('#tLab3').classList.toggle('on', state.labelsVisible);
     $('#tLab3').onclick=e=>{ state.labelsVisible=!state.labelsVisible; e.currentTarget.classList.toggle('on',state.labelsVisible); document.getElementById('bLabel').classList.toggle('on',state.labelsVisible); drawLabels(); build3D(); };
     $('#tDeck3').classList.toggle('on', state.deck);
@@ -3713,11 +3718,10 @@ const View3D = (function(){
       ys.forEach(y=>{ box(bg,L,sH,0.05,xc,y-sH/2,0.025,M.orange); box(bg,L,sH,0.05,xc,y-sH/2,D-0.025,M.orange); });
       // options de sécurité — arrière = côté opposé à l'allée (z=D si l'allée est devant, sinon z=0)
       { const front = frontByRun[b.run], mo = optsByRun[b.run];
-        // butée de palette (comme le configurateur EPSIRACK) : barre 40×40 d'axe en axe d'échelles,
-        // 200 mm au-dessus de la lisse, 100 mm en retrait de l'arrière, + 2 pattes vers les poteaux arrière
-        if(state.butees){ const zr = front ? D-0.1 : 0.1, zl = front ? D-0.05 : 0.05;
-          ys.forEach(y=>{ box(bg,L+u,0.04,0.04,xc,y+0.2,zr,M.orange,false);
-            [xs-u/2, xs+L+u/2].forEach(xp=>box(bg,0.04,0.04,0.1,xp,y+0.2,zl,M.orange,false)); }); }
+        // butée de palette : même barre qu'une lisse (section identique), en jaune, 200 mm au-dessus
+        // de la lisse arrière, dans le plan arrière (côté opposé à l'allée)
+        if(state.butees){ const zb = front ? D-0.025 : 0.025;
+          ys.forEach(y=> box(bg, L, sH, 0.05, xc, y+0.2, zb, M.sabot)); }
         if(mo){
           // protection latérale : plaque jaune 400 mm à l'extérieur de l'échelle d'extrémité, sur la profondeur
           // (en DF la face avant ponte aussi le jeu dos-à-dos -> une seule pièce 2×1100)
